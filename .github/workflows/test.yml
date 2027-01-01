@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       macos:
-        description: Also test on macOS, whose minutes cost ten times as much
+        description: Test on macOS instead of Linux. Its minutes cost ten times as much.
         type: boolean
         default: false
 
@@ -24,6 +24,7 @@ env:
 
 jobs:
   nightly:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -55,6 +56,7 @@ jobs:
           bash test/project.sh "$LYR"
 
   commit:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
