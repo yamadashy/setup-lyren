@@ -1,0 +1,47 @@
+name: Setup Lyren
+description: Put lyr, the command of the Lyren language, on PATH
+author: yamadashy
+
+inputs:
+  version:
+    description: A nightly tag such as nightly-2026-12-31.244, or a full commit ID of 64 hexadecimal digits
+    required: true
+
+outputs:
+  version:
+    description: The installed version, a nightly tag or a commit ID
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: The absolute path of lyr
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh" plan
+
+    # Only a commit has a key. A nightly is a small download.
+    - id: cache
+      if: steps.plan.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.directory }}
+        key: ${{ steps.plan.outputs.key }}
+
+    - id: install
+      shell: bash
+      env:
+        VERSION: ${{ steps.plan.outputs.version }}
+        DIRECTORY: ${{ steps.plan.outputs.directory }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh" install
+
+    # Save now and not after the job, so that a failing test does not lose the build.
+    - if: steps.plan.outputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.directory }}
+        key: ${{ steps.plan.outputs.key }}

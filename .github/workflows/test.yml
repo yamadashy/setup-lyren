@@ -1,0 +1,158 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', LICENSE, .github/workflows/bench.yml]
+  pull_request:
+    paths-ignore: ['**.md', LICENSE, .github/workflows/bench.yml]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also test on macOS, whose minutes cost ten times as much
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  NIGHTLY: nightly-2026-12-31.244
+  # The commit of that nightly.
+  COMMIT: f77d4f5e14caac7ca4b54f7575b47b1267affd494c3089a07c9d167af5bb1850
+  # A later commit of main.
+  LATER: be9ba3f7c92779db7efea89fd966d9b3126c2a6f8ce521a534fbc2826fe2f764
+
+jobs:
+  nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --severity=warning setup.sh test/*.sh
+      - run: bash test/refuse.sh
+      - id: refused
+        continue-on-error: true
+        uses: ./
+        with:
+          version: latest
+      - name: Check that the step has failed and installed nothing
+        env:
+          OUTCOME: ${{ steps.refused.outcome }}
+        run: '[[ $OUTCOME == failure ]] && ! command -v lyr'
+      - id: lyren
+        uses: ./
+        with:
+          version: ${{ env.NIGHTLY }}
+      - env:
+          LYR: ${{ steps.lyren.outputs.path }}
+          VERSION: ${{ steps.lyren.outputs.version }}
+        run: |
+          [[ $VERSION == "$NIGHTLY" ]]
+          bash test/project.sh "$LYR"
+
+  commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # to delete the cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start without a cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache delete "setup-lyren-v1-Linux-X64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+      - id: lyren
+        uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - env:
+          LYR: ${{ steps.lyren.outputs.path }}
+        run: bash test/project.sh "$LYR"
+      - id: later
+        uses: ./
+        with:
+          version: ${{ env.LATER }}
+      - env:
+          LYR: ${{ steps.later.outputs.path }}
+        run: bash test/project.sh "$LYR"
+
+  cached:
+    needs: commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/no-fetch.sh
+      - id: lyren
+        uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - env:
+          LYR: ${{ steps.lyren.outputs.path }}
+        run: bash test/project.sh "$LYR"
+
+  macos:
+    if: inputs.macos
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # to delete the cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the Bash of the runner
+        run: type -a bash && bash --version
+      - name: Start without a cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache delete "setup-lyren-v1-macOS-ARM64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+      - id: lyren
+        uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - env:
+          LYR: ${{ steps.lyren.outputs.path }}
+        run: bash test/project.sh "$LYR"
+      - id: later
+        uses: ./
+        with:
+          version: ${{ env.LATER }}
+      - env:
+          LYR: ${{ steps.later.outputs.path }}
+        run: bash test/project.sh "$LYR"
+
+  macos-cached:
+    needs: macos
+    strategy:
+      matrix:
+        # The second one is newer than the system that has built Lyren.
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/no-fetch.sh
+      - id: lyren
+        uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - env:
+          LYR: ${{ steps.lyren.outputs.path }}
+        run: bash test/project.sh "$LYR"

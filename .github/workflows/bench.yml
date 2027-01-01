@@ -1,0 +1,91 @@
+name: Bench
+
+# Time from the first step after the checkout until lyr works, for the same commit.
+on: workflow_dispatch
+
+permissions: {}
+
+env:
+  NIGHTLY: nightly-2026-12-31.244
+  # The commit of that nightly.
+  COMMIT: f77d4f5e14caac7ca4b54f7575b47b1267affd494c3089a07c9d167af5bb1850
+
+jobs:
+  nix:
+    strategy:
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/clock.sh start
+      - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+      - run: bash test/clock.sh nix nix shell "tarball+https://github.com/lyren-lang/lyren/archive/$COMMIT.tar.gz" -c
+
+  nightly:
+    strategy:
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/clock.sh start
+      - uses: ./
+        with:
+          version: ${{ env.NIGHTLY }}
+      - run: bash test/clock.sh nightly
+
+  commit:
+    strategy:
+      # One after the other, since each one deletes the cache of the one before.
+      max-parallel: 1
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # to delete the cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start without a cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache delete "setup-lyren-v1-Linux-X64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+      - run: bash test/clock.sh start
+      - uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - run: bash test/clock.sh commit-first
+
+  cached:
+    needs: commit
+    strategy:
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/no-fetch.sh
+      - run: bash test/clock.sh start
+      - uses: ./
+        with:
+          version: ${{ env.COMMIT }}
+      - run: bash test/clock.sh commit-cached
