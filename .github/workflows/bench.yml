@@ -46,29 +46,31 @@ jobs:
       - run: bash test/clock.sh nightly
 
   commit:
+    outputs:
+      # Of the run that has ended last. Each of them will do.
+      format: ${{ steps.cache.outputs.format }}
     strategy:
-      # One after the other, since each one deletes the cache of the one before.
-      max-parallel: 1
       matrix:
         run: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: write # to delete the cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start without a cache
+      # No other job has used this cache, so every run has to build.
+      - id: cache
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh cache delete "setup-lyren-v1-Linux-X64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+          FORMAT: bench-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.run }}
+        run: bash test/own-cache.sh "$FORMAT" && echo "format=$FORMAT" >> "$GITHUB_OUTPUT"
       - run: bash test/clock.sh start
       - uses: ./
         with:
           version: ${{ env.COMMIT }}
       - run: bash test/clock.sh commit-first
+      - run: bash test/built.sh 1
 
   cached:
     needs: commit
@@ -83,9 +85,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - env:
+          FORMAT: ${{ needs.commit.outputs.format }}
+        run: bash test/own-cache.sh "$FORMAT"
       - run: bash test/no-fetch.sh
       - run: bash test/clock.sh start
       - uses: ./
         with:
           version: ${{ env.COMMIT }}
       - run: bash test/clock.sh commit-cached
+      - run: bash test/built.sh 0

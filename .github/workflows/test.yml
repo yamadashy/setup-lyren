@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       macos:
-        description: Test on macOS instead of Linux. Its minutes cost ten times as much.
-        type: boolean
-        default: false
+        description: Test on this macOS instead of Linux. Its minutes cost ten times as much.
+        type: choice
+        options: [none, macos-15, macos-26]
 
 permissions: {}
 
@@ -24,7 +24,7 @@ env:
 
 jobs:
   nightly:
-    if: ${{ !inputs.macos }}
+    if: ${{ !startsWith(inputs.macos, 'macos-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -35,6 +35,7 @@ jobs:
           persist-credentials: false
       - run: shellcheck --severity=warning setup.sh test/*.sh
       - run: bash test/refuse.sh
+      - run: bash test/recover.sh
       - id: refused
         continue-on-error: true
         uses: ./
@@ -56,20 +57,22 @@ jobs:
           bash test/project.sh "$LYR"
 
   commit:
-    if: ${{ !inputs.macos }}
+    outputs:
+      format: ${{ steps.cache.outputs.format }}
+    if: ${{ !startsWith(inputs.macos, 'macos-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: write # to delete the cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Start without a cache
+      # No other job has used this cache, so the first run has to build.
+      - id: cache
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh cache delete "setup-lyren-v1-Linux-X64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+          FORMAT: test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash test/own-cache.sh "$FORMAT" && echo "format=$FORMAT" >> "$GITHUB_OUTPUT"
       - id: lyren
         uses: ./
         with:
@@ -84,6 +87,7 @@ jobs:
       - env:
           LYR: ${{ steps.later.outputs.path }}
         run: bash test/project.sh "$LYR"
+      - run: bash test/built.sh 2
 
   cached:
     needs: commit
@@ -95,6 +99,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - env:
+          FORMAT: ${{ needs.commit.outputs.format }}
+        run: bash test/own-cache.sh "$FORMAT"
       - run: bash test/no-fetch.sh
       - id: lyren
         uses: ./
@@ -103,24 +110,27 @@ jobs:
       - env:
           LYR: ${{ steps.lyren.outputs.path }}
         run: bash test/project.sh "$LYR"
+      - run: bash test/built.sh 0
 
   macos:
-    if: inputs.macos
-    runs-on: macos-15
+    outputs:
+      format: ${{ steps.cache.outputs.format }}
+    if: startsWith(inputs.macos, 'macos-')
+    runs-on: ${{ inputs.macos }}
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: write # to delete the cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Show the Bash of the runner
         run: type -a bash && bash --version
-      - name: Start without a cache
+      # No other job has used this cache, so the first run has to build.
+      - id: cache
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh cache delete "setup-lyren-v1-macOS-ARM64-$COMMIT" --repo "$GITHUB_REPOSITORY" || true
+          FORMAT: test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash test/own-cache.sh "$FORMAT" && echo "format=$FORMAT" >> "$GITHUB_OUTPUT"
       - id: lyren
         uses: ./
         with:
@@ -135,14 +145,11 @@ jobs:
       - env:
           LYR: ${{ steps.later.outputs.path }}
         run: bash test/project.sh "$LYR"
+      - run: bash test/built.sh 2
 
   macos-cached:
     needs: macos
-    strategy:
-      matrix:
-        # The second one is newer than the system that has built Lyren.
-        runner: [macos-15, macos-26]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.macos }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -150,6 +157,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - env:
+          FORMAT: ${{ needs.macos.outputs.format }}
+        run: bash test/own-cache.sh "$FORMAT"
       - run: bash test/no-fetch.sh
       - id: lyren
         uses: ./
@@ -158,3 +168,4 @@ jobs:
       - env:
           LYR: ${{ steps.lyren.outputs.path }}
         run: bash test/project.sh "$LYR"
+      - run: bash test/built.sh 0

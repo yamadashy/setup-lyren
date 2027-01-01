@@ -44,17 +44,26 @@ refuse 'does not support macOS X64' plan macOS X64 "$commit"
 
 refuse 'has no lyren-linux-x86_64.tar.gz' install X64 nightly-2026-12-31.99999
 refuse 'no package for Linux ARM64' install ARM64 "$nightly"
-refuse 'Could not fetch the commit' install X64 "${commit//[0-9]/0}"
+refuse 'No branch or tag of Lyren contains' install X64 "${commit//[0-9]/0}"
+# The head of a closed pull request from a fork (#10605).
+refuse 'No branch or tag of Lyren contains' install X64 \
+    a68b9113fba3bdc647f75d21b2312543baec07d437614048939442feca559de7
 
-# A curl that damages the archive after the download.
-mkdir "$RUNNER_TEMP/bin"
-cat > "$RUNNER_TEMP/bin/curl" <<EOF
+# damage NAME COMMAND makes a curl that runs the command after each download.
+damage() {
+    mkdir "$RUNNER_TEMP/$1"
+    cat > "$RUNNER_TEMP/$1/curl" <<EOF
 #!/usr/bin/env bash
 "$(command -v curl)" "\$@" || exit
-if [[ -f lyren-linux-x86_64.tar.gz ]]; then echo damaged >> lyren-linux-x86_64.tar.gz; fi
+$2
 EOF
-chmod +x "$RUNNER_TEMP/bin/curl"
-PATH=$RUNNER_TEMP/bin:$PATH refuse 'checksum of lyren-linux-x86_64.tar.gz is wrong' install X64 "$nightly"
+    chmod +x "$RUNNER_TEMP/$1/curl"
+}
+damage archive 'if [[ -f lyren-linux-x86_64.tar.gz ]]; then echo damaged >> lyren-linux-x86_64.tar.gz; fi'
+PATH=$RUNNER_TEMP/archive:$PATH refuse 'checksum of lyren-linux-x86_64.tar.gz is wrong' install X64 "$nightly"
+# A checksum that is right, but for another file.
+damage name 'echo other > other; sha256sum other > lyren-linux-x86_64.tar.gz.sha256'
+PATH=$RUNNER_TEMP/name:$PATH refuse 'checksum of lyren-linux-x86_64.tar.gz is wrong' install X64 "$nightly"
 [[ ! -e $RUNNER_TEMP/X64-$nightly && ! -e $GITHUB_PATH ]] ||
     { echo 'not ok: a refused install has left files'; failed=1; }
 exit "$failed"
