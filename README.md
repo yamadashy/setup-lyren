@@ -2,6 +2,15 @@
 
 A GitHub Action that puts `lyr`, the command of the language [Lyren](https://github.com/lyren-lang/lyren), on `PATH`.
 
+> [!IMPORTANT]
+> This action is no longer maintained. Use the official [lyren-lang/setup-lyren](https://github.com/lyren-lang/setup-lyren) instead. It takes the same `version`:
+>
+> ```yaml
+> - uses: lyren-lang/setup-lyren@v1
+>   with:
+>     version: nightly-2026-12-31.244
+> ```
+
 This is a personal project and not part of Lyren.
 
 ## Usage
